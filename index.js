@@ -1,23 +1,25 @@
 import express from "express";
-import cors from "cors"
-import dotenv from "dotenv"
-import mongoose from "mongoose"
-import jwt from "jsonwebtoken";
+import cors from "cors";
+import dotenv from "dotenv";
+import connectDB from "./config/db.js";
+import User from "./models/User.js";
+import DonationRequest from "./models/DonationRequest.js";
+import Funding from "./models/Funding.js";
+import userRoutes from "./routes/userRoutes.js";
+
 dotenv.config();
 
 const app = express();
-
-const token = jwt.sign(
-  { email: "user@gmail.com" },
-  process.env.JWT_SECRET,
-  { expiresIn: "21d" }
-);
 
 app.use(cors({
   origin: "http://localhost:3000",
 }));
 
 app.use(express.json());
+
+connectDB();
+// User Routes
+app.use("/api/users", userRoutes);
 
 app.get("/", (req, res) => {
   res.send("BloodNest Server is Running!");
@@ -26,5 +28,5 @@ app.get("/", (req, res) => {
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
-  console.log(`BloodNest server running on port ${PORT}`);
+  console.log(`BloodNest Server running on port ${PORT}`);
 });
