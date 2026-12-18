@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -8,6 +9,10 @@ import Funding from "./models/Funding.js";
 import userRoutes from "./routes/userRoutes.js";
 import donationRequestRoutes from "./routes/donationRequestRoutes.js";
 import fundingRoutes from "./routes/fundingRoutes.js";
+import { toNodeHandler } from "better-auth/node";
+import { auth } from "./config/auth.js";
+import authMiddleware from "./middleware/authMiddleware.js";
+import roleMiddleware from "./middleware/roleMiddleware.js";
 
 dotenv.config();
 
@@ -15,8 +20,10 @@ const app = express();
 
 app.use(cors({
   origin: "http://localhost:3000",
+    credentials: true,
 }));
 
+app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json());
 
 connectDB();
@@ -24,6 +31,53 @@ connectDB();
 app.use("/api/users", userRoutes);
 app.use("/api/donation-requests", donationRequestRoutes);
 app.use("/api/fundings", fundingRoutes);
+
+app.get("/api/private", authMiddleware, (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Welcome to BloodNest Private Route!",
+    user: req.user,
+  });
+});
+
+// Donor Only
+app.get(
+  "/api/donor-dashboard",
+  authMiddleware,
+  roleMiddleware("donor"),
+  (req, res) => {
+    res.json({
+      success: true,
+      message: "Welcome to Donor Dashboard!",
+    });
+  }
+);
+
+// Volunteer Only
+app.get(
+  "/api/volunteer-dashboard",
+  authMiddleware,
+  roleMiddleware("volunteer", "admin"),
+  (req, res) => {
+    res.json({
+      success: true,
+      message: "Welcome to Volunteer Dashboard!",
+    });
+  }
+);
+
+// Admin Only
+app.get(
+  "/api/admin-dashboard",
+  authMiddleware,
+  roleMiddleware("admin"),
+  (req, res) => {
+    res.json({
+      success: true,
+      message: "Welcome to Admin Dashboard!",
+    });
+  }
+);
 
 app.get("/", (req, res) => {
   res.send("BloodNest Server is Running!");
