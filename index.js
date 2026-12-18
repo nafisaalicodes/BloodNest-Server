@@ -13,6 +13,8 @@ import { toNodeHandler } from "better-auth/node";
 import { auth } from "./config/auth.js";
 import authMiddleware from "./middleware/authMiddleware.js";
 import roleMiddleware from "./middleware/roleMiddleware.js";
+import jwtMiddleware from "./middleware/jwtMiddleware.js";
+
 
 dotenv.config();
 
@@ -75,6 +77,57 @@ app.get(
     res.json({
       success: true,
       message: "Welcome to Admin Dashboard!",
+    });
+  }
+);
+// JWT Protected Route
+app.get(
+  "/api/jwt-private",
+  jwtMiddleware,
+  (req, res) => {
+    res.status(200).json({
+      success: true,
+      message: "JWT Authentication Successful!",
+      user: req.user,
+    });
+  }
+);
+
+// Donor Only Route
+app.get(
+  "/api/jwt-donor",
+  jwtMiddleware,
+  roleMiddleware("donor"),
+  (req, res) => {
+    res.json({
+      success: true,
+      message: "Welcome Donor!",
+    });
+  }
+);
+
+// Volunteer Only Route
+app.get(
+  "/api/jwt-volunteer",
+  jwtMiddleware,
+  roleMiddleware("volunteer", "admin"),
+  (req, res) => {
+    res.json({
+      success: true,
+      message: "Welcome Volunteer!",
+    });
+  }
+);
+
+// Admin Only Route
+app.get(
+  "/api/jwt-admin",
+  jwtMiddleware,
+  roleMiddleware("admin"),
+  (req, res) => {
+    res.json({
+      success: true,
+      message: "Welcome Admin!",
     });
   }
 );
