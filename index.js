@@ -7,6 +7,7 @@ import DonationRequest from "./models/DonationRequest.js";
 import Funding from "./models/Funding.js";
 import userRoutes from "./routes/userRoutes.js";
 import donationRequestRoutes from "./routes/donationRequestRoutes.js";
+import fundingRoutes from "./routes/fundingRoutes.js";
 
 dotenv.config();
 
@@ -22,6 +23,7 @@ connectDB();
 // User Routes
 app.use("/api/users", userRoutes);
 app.use("/api/donation-requests", donationRequestRoutes);
+app.use("/api/fundings", fundingRoutes);
 
 app.get("/", (req, res) => {
   res.send("BloodNest Server is Running!");
