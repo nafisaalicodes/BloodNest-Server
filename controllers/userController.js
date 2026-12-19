@@ -1,5 +1,105 @@
 import mongoose from "mongoose";
 import User from "../models/User.js";
+import DonationRequest from "../models/DonationRequest.js";
+import Funding from "../models/Funding.js";
+
+function normalizeUserDoc(doc) {
+  return {
+    _id: String(doc._id || doc.id),
+    name: doc.name || "BloodNest Member",
+    email: doc.email || "",
+    avatar: doc.image || doc.avatar || "",
+    bloodGroup: doc.bloodGroup || "",
+    district: doc.district || "",
+    upazila: doc.upazila || "",
+    role: doc.role || "donor",
+    status: doc.status || "active",
+    createdAt: doc.createdAt || null,
+  };
+}
+
+async function fetchCombinedUsers() {
+  const projection = {
+    name: 1,
+    email: 1,
+    image: 1,
+    avatar: 1,
+    bloodGroup: 1,
+    district: 1,
+    upazila: 1,
+    role: 1,
+    status: 1,
+    createdAt: 1,
+  };
+
+  const [betterAuthUsers, mongooseUsers] = await Promise.all([
+    mongoose.connection?.db
+      ? mongoose.connection.db
+          .collection("user")
+          .find({}, { projection })
+          .sort({ createdAt: -1 })
+          .toArray()
+      : Promise.resolve([]),
+    User.find().sort({ createdAt: -1 }).lean(),
+  ]);
+
+  const userMap = new Map();
+
+  for (const doc of [...betterAuthUsers, ...mongooseUsers]) {
+    const emailKey = (doc.email || "").toLowerCase();
+    if (!emailKey) continue;
+    if (!userMap.has(emailKey)) {
+      userMap.set(emailKey, normalizeUserDoc(doc));
+    }
+  }
+
+  return Array.from(userMap.values());
+}
+
+async function updateCombinedUserField(id, updateFields) {
+  let updatedDoc = null;
+  const authCollection = mongoose.connection?.db?.collection("user");
+
+  if (authCollection) {
+    const idCandidates = [{ id }];
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      idCandidates.unshift({ _id: new mongoose.Types.ObjectId(id) });
+    }
+    idCandidates.push({ _id: id });
+
+    const authResult = await authCollection.findOneAndUpdate(
+      { $or: idCandidates },
+      { $set: { ...updateFields, updatedAt: new Date() } },
+      { returnDocument: "after" }
+    );
+
+    if (authResult) {
+      updatedDoc = normalizeUserDoc(authResult);
+    }
+  }
+
+  let mongooseUpdated = null;
+  if (mongoose.Types.ObjectId.isValid(id)) {
+    mongooseUpdated = await User.findByIdAndUpdate(id, updateFields, {
+      new: true,
+      runValidators: true,
+    }).lean();
+  }
+
+  if (!mongooseUpdated && updatedDoc?.email) {
+    mongooseUpdated = await User.findOneAndUpdate(
+      { email: updatedDoc.email.toLowerCase() },
+      updateFields,
+      { new: true, runValidators: true }
+    ).lean();
+  }
+
+  if (!updatedDoc && mongooseUpdated) {
+    updatedDoc = normalizeUserDoc(mongooseUpdated);
+  }
+
+  return updatedDoc;
+}
 
 // 1. Register User
 export const registerUser = async (req, res) => {
@@ -57,7 +157,7 @@ export const registerUser = async (req, res) => {
 // 2. Get All Users
 export const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find().sort({ createdAt: -1 });
+    const users = await fetchCombinedUsers();
 
     res.status(200).json({
       success: true,
@@ -173,14 +273,7 @@ export const updateUserRole = async (req, res) => {
       });
     }
 
-    const updatedUser = await User.findByIdAndUpdate(
-      id,
-      { role },
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
+    const updatedUser = await updateCombinedUserField(id, { role });
 
     if (!updatedUser) {
       return res.status(404).json({
@@ -218,14 +311,7 @@ export const updateUserStatus = async (req, res) => {
       });
     }
 
-    const updatedUser = await User.findByIdAndUpdate(
-      id,
-      { status },
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
+    const updatedUser = await updateCombinedUserField(id, { status });
 
     if (!updatedUser) {
       return res.status(404).json({
@@ -241,6 +327,52 @@ export const updateUserStatus = async (req, res) => {
     });
   } catch (error) {
     res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// 8. Admin / Volunteer Dashboard Overview Stats
+export const getAdminDashboardStats = async (req, res) => {
+  try {
+    const [users, requests, fundings] = await Promise.all([
+      fetchCombinedUsers(),
+      DonationRequest.find().select("donationStatus bloodGroup createdAt").lean(),
+      Funding.find().select("amount paymentStatus").lean(),
+    ]);
+
+    const totalDonors = users.filter((u) => (u.role || "donor") === "donor").length;
+    const totalFunding = fundings.reduce((sum, item) => {
+      if (item.paymentStatus === "failed") return sum;
+      return sum + (Number(item.amount) || 0);
+    }, 0);
+
+    const statusCounts = {
+      pending: 0,
+      inprogress: 0,
+      done: 0,
+      canceled: 0,
+    };
+
+    requests.forEach((reqItem) => {
+      if (statusCounts[reqItem.donationStatus] !== undefined) {
+        statusCounts[reqItem.donationStatus] += 1;
+      }
+    });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        totalDonors,
+        totalUsers: users.length,
+        totalFunding,
+        totalDonationRequests: requests.length,
+        statusCounts,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({
       success: false,
       message: error.message,
     });
