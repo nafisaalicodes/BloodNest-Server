@@ -7,11 +7,15 @@ import {
   updateUser,
   updateUserRole,
   updateUserStatus,
+  searchDonors,
 } from "../controllers/userController.js";
 
 import adminMiddleware from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
+
+// Public donor search
+router.get("/search-donors", searchDonors);
 
 // Register
 router.post("/register", registerUser);

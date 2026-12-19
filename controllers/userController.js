@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import User from "../models/User.js";
 
 // 1. Register User
@@ -240,6 +241,90 @@ export const updateUserStatus = async (req, res) => {
     });
   } catch (error) {
     res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// 7. Public Search Active Donors
+export const searchDonors = async (req, res) => {
+  try {
+    const rawBloodGroup = typeof req.query.bloodGroup === "string" ? req.query.bloodGroup.trim() : "";
+    const rawDistrict = typeof req.query.district === "string" ? req.query.district.trim() : "";
+    const rawUpazila = typeof req.query.upazila === "string" ? req.query.upazila.trim() : "";
+
+    const escapeRegex = (val) => val.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const filter = {
+      status: "active",
+      role: "donor",
+    };
+
+    if (rawBloodGroup) {
+      filter.bloodGroup = rawBloodGroup;
+    }
+    if (rawDistrict) {
+      filter.district = { $regex: new RegExp(`^${escapeRegex(rawDistrict)}$`, "i") };
+    }
+    if (rawUpazila) {
+      filter.upazila = { $regex: new RegExp(`^${escapeRegex(rawUpazila)}$`, "i") };
+    }
+
+    const projection = {
+      name: 1,
+      email: 1,
+      image: 1,
+      avatar: 1,
+      bloodGroup: 1,
+      district: 1,
+      upazila: 1,
+      role: 1,
+      status: 1,
+      createdAt: 1,
+    };
+
+    const [betterAuthUsers, mongooseUsers] = await Promise.all([
+      mongoose.connection?.db
+        ? mongoose.connection.db
+            .collection("user")
+            .find(filter, { projection })
+            .sort({ createdAt: -1 })
+            .toArray()
+        : Promise.resolve([]),
+      User.find(filter).select("-__v").sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const donorMap = new Map();
+
+    for (const doc of [...betterAuthUsers, ...mongooseUsers]) {
+      const emailKey = (doc.email || "").toLowerCase();
+      if (!emailKey) continue;
+
+      if (!donorMap.has(emailKey)) {
+        donorMap.set(emailKey, {
+          _id: String(doc._id || doc.id || emailKey),
+          name: doc.name,
+          email: doc.email,
+          avatar: doc.image || doc.avatar || "",
+          bloodGroup: doc.bloodGroup,
+          district: doc.district,
+          upazila: doc.upazila,
+          role: doc.role || "donor",
+          status: doc.status || "active",
+        });
+      }
+    }
+
+    const donors = Array.from(donorMap.values());
+
+    res.status(200).json({
+      success: true,
+      totalDonors: donors.length,
+      data: donors,
+    });
+  } catch (error) {
+    res.status(500).json({
       success: false,
       message: error.message,
     });
