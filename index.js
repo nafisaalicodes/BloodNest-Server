@@ -9,6 +9,7 @@ import Funding from "./models/Funding.js";
 import userRoutes from "./routes/userRoutes.js";
 import donationRequestRoutes from "./routes/donationRequestRoutes.js";
 import fundingRoutes from "./routes/fundingRoutes.js";
+import { handleStripeWebhook } from "./controllers/fundingController.js";
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./config/auth.js";
 import authMiddleware from "./middleware/authMiddleware.js";
@@ -26,6 +27,11 @@ app.use(cors({
 }));
 
 app.all("/api/auth/*splat", toNodeHandler(auth));
+app.post(
+  "/api/fundings/webhook",
+  express.raw({ type: "application/json" }),
+  handleStripeWebhook
+);
 app.use(express.json());
 
 connectDB();
