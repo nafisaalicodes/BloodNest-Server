@@ -20,6 +20,14 @@ export const auth = betterAuth({
     "https://blood-nest-client-nafisa-ali.vercel.app",
   ],
 
+   advanced: {
+    defaultCookieAttributes: {
+      sameSite: "none",
+      secure: true,
+      httpOnly: true,
+    },
+  },
+
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
