@@ -23,8 +23,11 @@ dotenv.config();
 const app = express();
 
 app.use(cors({
-  origin: "http://localhost:3000",
-    credentials: true,
+  origin: [
+    "http://localhost:3000",
+    "https://blood-nest-client-nafisa-ali.vercel.app"
+  ],
+  credentials: true,
 }));
 
 app.all("/api/auth/*splat", toNodeHandler(auth));
