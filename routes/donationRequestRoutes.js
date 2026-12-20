@@ -8,14 +8,18 @@ import {
   updateDonationRequestStatus,
   deleteDonationRequest,
 } from "../controllers/donationRequestController.js";
+import authMiddleware from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/", createDonationRequest);
+// Public list of donation requests (filtered to pending on /donation-requests)
 router.get("/", getAllDonationRequests);
-router.get("/:id", getSingleDonationRequest);
-router.patch("/:id", updateDonationRequest);
-router.patch("/:id/status", updateDonationRequestStatus);
-router.delete("/:id", deleteDonationRequest);
+
+// Private routes protected by BetterAuth JWT / session verification
+router.post("/", authMiddleware, createDonationRequest);
+router.get("/:id", authMiddleware, getSingleDonationRequest);
+router.patch("/:id", authMiddleware, updateDonationRequest);
+router.patch("/:id/status", authMiddleware, updateDonationRequestStatus);
+router.delete("/:id", authMiddleware, deleteDonationRequest);
 
 export default router;

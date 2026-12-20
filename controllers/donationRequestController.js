@@ -1,8 +1,10 @@
+import mongoose from "mongoose";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../config/auth.js";
 import DonationRequest from "../models/DonationRequest.js";
 
 async function getSessionUserSafe(req) {
+  if (req.user) return req.user;
   try {
     const session = await auth.api.getSession({
       headers: fromNodeHeaders(req.headers),
@@ -16,6 +18,14 @@ async function getSessionUserSafe(req) {
 // 1. Create Donation Request
 export const createDonationRequest = async (req, res) => {
   try {
+    const actor = await getSessionUserSafe(req);
+    if (actor && actor.status !== "active") {
+      return res.status(403).json({
+        success: false,
+        message: "Blocked users cannot create donation requests.",
+      });
+    }
+
     const {
       requesterName,
       requesterEmail,
@@ -30,9 +40,12 @@ export const createDonationRequest = async (req, res) => {
       requestMessage,
     } = req.body;
 
+    const finalRequesterName = actor?.name || requesterName;
+    const finalRequesterEmail = actor?.email || requesterEmail;
+
     if (
-      !requesterName ||
-      !requesterEmail ||
+      !finalRequesterName ||
+      !finalRequesterEmail ||
       !recipientName ||
       !recipientDistrict ||
       !recipientUpazila ||
@@ -40,7 +53,8 @@ export const createDonationRequest = async (req, res) => {
       !fullAddress ||
       !bloodGroup ||
       !donationDate ||
-      !donationTime
+      !donationTime ||
+      !requestMessage
     ) {
       return res.status(400).json({
         success: false,
@@ -49,8 +63,8 @@ export const createDonationRequest = async (req, res) => {
     }
 
     const donationRequest = await DonationRequest.create({
-      requesterName,
-      requesterEmail,
+      requesterName: finalRequesterName,
+      requesterEmail: finalRequesterEmail,
       recipientName,
       recipientDistrict,
       recipientUpazila,
@@ -60,6 +74,7 @@ export const createDonationRequest = async (req, res) => {
       donationDate,
       donationTime,
       requestMessage,
+      donationStatus: "pending",
     });
 
     res.status(201).json({
@@ -132,13 +147,22 @@ export const updateDonationRequest = async (req, res) => {
     }
 
     const sessionUser = await getSessionUserSafe(req);
-    if (
-      sessionUser?.role === "volunteer" &&
-      existing.requesterEmail?.toLowerCase() !== sessionUser.email?.toLowerCase()
-    ) {
+    const isAdmin = sessionUser?.role === "admin";
+    const isOwner =
+      sessionUser?.email &&
+      existing.requesterEmail?.toLowerCase() === sessionUser.email.toLowerCase();
+
+    if (sessionUser?.role === "volunteer" && !isOwner) {
       return res.status(403).json({
         success: false,
         message: "Access denied! Volunteers can only update donation status.",
+      });
+    }
+
+    if (sessionUser && !isAdmin && !isOwner) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied! You can only edit your own donation requests.",
       });
     }
 
@@ -198,7 +222,7 @@ export const updateDonationRequest = async (req, res) => {
 // 5. Update Donation Request Status
 export const updateDonationRequestStatus = async (req, res) => {
   try {
-    const { donationStatus } = req.body;
+    const { donationStatus, donorInformation } = req.body;
 
     const allowedStatuses = [
       "pending",
@@ -214,9 +238,38 @@ export const updateDonationRequestStatus = async (req, res) => {
       });
     }
 
+    const updateFields = { donationStatus };
+
+    if (donationStatus === "inprogress") {
+      const sessionUser = await getSessionUserSafe(req);
+      const donorName =
+        donorInformation?.donorName || sessionUser?.name || "";
+      const donorEmail =
+        donorInformation?.donorEmail || sessionUser?.email || "";
+      const rawDonorId = donorInformation?.donorId || sessionUser?.id || null;
+      const validDonorId =
+        rawDonorId && mongoose.Types.ObjectId.isValid(rawDonorId)
+          ? rawDonorId
+          : null;
+
+      if (donorName || donorEmail) {
+        updateFields.donorInformation = {
+          donorId: validDonorId,
+          donorName,
+          donorEmail,
+        };
+      }
+    } else if (donationStatus === "pending") {
+      updateFields.donorInformation = {
+        donorId: null,
+        donorName: "",
+        donorEmail: "",
+      };
+    }
+
     const request = await DonationRequest.findByIdAndUpdate(
       req.params.id,
-      { donationStatus },
+      updateFields,
       { new: true, runValidators: true }
     );
 
@@ -253,13 +306,22 @@ export const deleteDonationRequest = async (req, res) => {
     }
 
     const sessionUser = await getSessionUserSafe(req);
-    if (
-      sessionUser?.role === "volunteer" &&
-      existing.requesterEmail?.toLowerCase() !== sessionUser.email?.toLowerCase()
-    ) {
+    const isAdmin = sessionUser?.role === "admin";
+    const isOwner =
+      sessionUser?.email &&
+      existing.requesterEmail?.toLowerCase() === sessionUser.email.toLowerCase();
+
+    if (sessionUser?.role === "volunteer" && !isOwner) {
       return res.status(403).json({
         success: false,
         message: "Access denied! Volunteers can only update donation status.",
+      });
+    }
+
+    if (sessionUser && !isAdmin && !isOwner) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied! You can only delete your own donation requests.",
       });
     }
 
