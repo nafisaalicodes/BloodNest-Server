@@ -1,4 +1,17 @@
+import { fromNodeHeaders } from "better-auth/node";
+import { auth } from "../config/auth.js";
 import DonationRequest from "../models/DonationRequest.js";
+
+async function getSessionUserSafe(req) {
+  try {
+    const session = await auth.api.getSession({
+      headers: fromNodeHeaders(req.headers),
+    });
+    return session?.user || null;
+  } catch {
+    return null;
+  }
+}
 
 // 1. Create Donation Request
 export const createDonationRequest = async (req, res) => {
@@ -109,6 +122,26 @@ export const getSingleDonationRequest = async (req, res) => {
 // 4. Update Donation Request
 export const updateDonationRequest = async (req, res) => {
   try {
+    const existing = await DonationRequest.findById(req.params.id);
+
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Donation request not found.",
+      });
+    }
+
+    const sessionUser = await getSessionUserSafe(req);
+    if (
+      sessionUser?.role === "volunteer" &&
+      existing.requesterEmail?.toLowerCase() !== sessionUser.email?.toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied! Volunteers can only update donation status.",
+      });
+    }
+
     const allowedFields = [
       "recipientName",
       "recipientDistrict",
@@ -210,14 +243,27 @@ export const updateDonationRequestStatus = async (req, res) => {
 // 6. Delete Donation Request
 export const deleteDonationRequest = async (req, res) => {
   try {
-    const request = await DonationRequest.findByIdAndDelete(req.params.id);
+    const existing = await DonationRequest.findById(req.params.id);
 
-    if (!request) {
+    if (!existing) {
       return res.status(404).json({
         success: false,
         message: "Donation request not found.",
       });
     }
+
+    const sessionUser = await getSessionUserSafe(req);
+    if (
+      sessionUser?.role === "volunteer" &&
+      existing.requesterEmail?.toLowerCase() !== sessionUser.email?.toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied! Volunteers can only update donation status.",
+      });
+    }
+
+    await DonationRequest.findByIdAndDelete(req.params.id);
 
     res.status(200).json({
       success: true,
